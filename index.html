@@ -819,6 +819,55 @@
             <span id="headerRoomCode" class="brand-font text-[11px] text-[var(--accent)] tracking-widest shrink-0 opacity-85">------</span>
           </div>
 
+          <!-- Изменение никнейма прямо в комнате -->
+          <div id="headerNicknameBox" class="flex items-center">
+            <button
+              id="headerNicknameBtn"
+              type="button"
+              title="Нажмите, чтобы сменить никнейм"
+              aria-label="Сменить никнейм"
+              class="btn-secondary px-3 py-1.5 rounded-xl text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer max-w-[190px]"
+            >
+              <svg class="w-3.5 h-3.5 text-[var(--accent)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+              <span id="headerNicknameLabel" class="truncate">Зритель</span>
+              <svg class="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+              </svg>
+            </button>
+
+            <form id="headerNicknameForm" class="hidden items-center gap-1.5">
+              <input
+                id="headerNicknameInput"
+                type="text"
+                maxlength="24"
+                placeholder="Новый никнейм..."
+                aria-label="Новый никнейм"
+                class="input-field w-32 sm:w-40 px-2.5 py-1.5 rounded-xl text-xs sm:text-sm"
+              />
+              <button
+                type="submit"
+                title="Сохранить никнейм"
+                aria-label="Сохранить никнейм"
+                class="btn-primary px-2.5 py-1.5 rounded-xl text-xs cursor-pointer"
+              >
+                ✓
+              </button>
+              <button
+                id="headerNicknameCancelBtn"
+                type="button"
+                title="Отмена"
+                aria-label="Отменить смену никнейма"
+                class="btn-secondary px-2.5 py-1.5 rounded-xl text-xs cursor-pointer"
+              >
+                ✕
+              </button>
+            </form>
+          </div>
+
           <button id="copyCodeBtn" type="button" class="btn-secondary px-3 py-1.5 rounded-xl text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer">
             <span>📋</span>
             <span id="copyCodeLabel">Копировать код</span>
@@ -1193,20 +1242,6 @@
               <div class="flex flex-wrap items-center gap-2 ml-auto">
                 <span id="lastUpdaterText" class="text-xs text-[var(--text-secondary)] hidden md:inline"></span>
 
-                <!-- Скорость воспроизведения -->
-                <select
-                  id="ctrlSpeedSelect"
-                  aria-label="Скорость воспроизведения"
-                  class="input-field h-11 px-3 rounded-xl text-sm font-semibold cursor-pointer"
-                >
-                  <option value="0.5">0.5x</option>
-                  <option value="0.75">0.75x</option>
-                  <option value="1" selected>1x</option>
-                  <option value="1.25">1.25x</option>
-                  <option value="1.5">1.5x</option>
-                  <option value="2">2x</option>
-                </select>
-
                 <!-- На весь экран -->
                 <button
                   id="fullscreenBtn"
@@ -1501,6 +1536,11 @@
     const roomHeaderControls = document.getElementById("roomHeaderControls");
     const headerRoomName = document.getElementById("headerRoomName");
     const headerRoomCode = document.getElementById("headerRoomCode");
+    const headerNicknameBtn = document.getElementById("headerNicknameBtn");
+    const headerNicknameLabel = document.getElementById("headerNicknameLabel");
+    const headerNicknameForm = document.getElementById("headerNicknameForm");
+    const headerNicknameInput = document.getElementById("headerNicknameInput");
+    const headerNicknameCancelBtn = document.getElementById("headerNicknameCancelBtn");
     const copyCodeBtn = document.getElementById("copyCodeBtn");
     const copyCodeLabel = document.getElementById("copyCodeLabel");
     const copyLinkBtn = document.getElementById("copyLinkBtn");
@@ -1556,7 +1596,6 @@
     const ctrlSyncIcon = document.getElementById("ctrlSyncIcon");
     const ctrlSyncLabel = document.getElementById("ctrlSyncLabel");
     const lastUpdaterText = document.getElementById("lastUpdaterText");
-    const ctrlSpeedSelect = document.getElementById("ctrlSpeedSelect");
     const fullscreenBtn = document.getElementById("fullscreenBtn");
     const fullscreenExpandIcon = document.getElementById("fullscreenExpandIcon");
     const fullscreenCompressIcon = document.getElementById("fullscreenCompressIcon");
@@ -1621,6 +1660,7 @@
     let lastKnownYtTime = 0;
     let lastYtPollAt = 0;
     let ytSeekPollInterval = null;
+    let ytAutoplayCheckTimers = [];
 
     let hlsInstance = null;
 
@@ -1641,6 +1681,8 @@
     let suppressOutgoingUntil = 0;
     let suppressSeekDetectUntil = 0;
     let isUserScrubbingTimeline = false;
+    let hasStartedPlayingCurrentMedia = false;
+    const enrichedQueueIds = new Set();
 
     let sharedAudioCtx = null;
     let soundpadVolume = 0.3;
@@ -2760,15 +2802,13 @@
       }
       if (activeMediaType === "vk") {
         if (vkLocalPlaying && lastVkTimeUpdateAt > 0) {
-          const rate = Number(ctrlSpeedSelect.value) || 1;
-          return lastKnownVkTime + ((Date.now() - lastVkTimeUpdateAt) / 1000) * rate;
+          return lastKnownVkTime + (Date.now() - lastVkTimeUpdateAt) / 1000;
         }
         return lastKnownVkTime || 0;
       }
       if (activeMediaType === "rutube") {
         if (rutubeLocalPlaying && lastRutubeTimeUpdateAt > 0) {
-          const rate = Number(ctrlSpeedSelect.value) || 1;
-          return lastKnownRutubeTime + ((Date.now() - lastRutubeTimeUpdateAt) / 1000) * rate;
+          return lastKnownRutubeTime + (Date.now() - lastRutubeTimeUpdateAt) / 1000;
         }
         return lastKnownRutubeTime || 0;
       }
@@ -2816,9 +2856,37 @@
       const baseTime = Number(state.currentTime) || 0;
       if (!state.isPlaying) return baseTime;
       const updatedAtMs = Number(state.updatedAtMs) || getEstimatedServerNowMs();
-      const rate = Number(state.playbackRate) || 1;
       const elapsedSec = Math.max(0, (getEstimatedServerNowMs() - updatedAtMs) / 1000);
-      return baseTime + elapsedSec * rate;
+      return baseTime + elapsedSec;
+    }
+
+    function clearYtAutoplayTimers() {
+      ytAutoplayCheckTimers.forEach((id) => clearTimeout(id));
+      ytAutoplayCheckTimers = [];
+    }
+
+    // Повторная попытка автозапуска YouTube со звуком (без принудительного mute)
+    function scheduleYouTubeAutoplayCheck() {
+      clearYtAutoplayTimers();
+      const runCheck = () => {
+        if (activeMediaType !== "youtube" || !ytPlayer || !ytPlayerReady || !window.YT) return;
+        if (!lastRemoteState?.isPlaying) return;
+        try {
+          const st = ytPlayer.getPlayerState();
+          if (st === window.YT.PlayerState.PLAYING) {
+            hasStartedPlayingCurrentMedia = true;
+            return;
+          }
+          if (st === window.YT.PlayerState.BUFFERING) {
+            return;
+          }
+          suppressOutgoingUntil = Date.now() + 1000;
+          ytPlayer.playVideo();
+        } catch {}
+      };
+
+      ytAutoplayCheckTimers.push(setTimeout(runCheck, 320));
+      ytAutoplayCheckTimers.push(setTimeout(runCheck, 900));
     }
 
     async function broadcastRoomPlaybackState(overrides = {}) {
@@ -2833,10 +2901,6 @@
         ? Boolean(overrides.isPlaying)
         : isLocalPlayerPlaying();
 
-      const playbackRate = overrides.playbackRate !== undefined
-        ? Number(overrides.playbackRate) || 1
-        : Number(ctrlSpeedSelect.value) || 1;
-
       const actionId = `${clientSessionId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       lastAppliedActionId = actionId;
 
@@ -2844,7 +2908,7 @@
         actionId,
         isPlaying,
         currentTime,
-        playbackRate,
+        playbackRate: 1,
         updatedAtMs: getEstimatedServerNowMs(),
         updatedBy: userNickname,
         updatedBySession: clientSessionId
@@ -2860,6 +2924,9 @@
     }
 
     function destroyCurrentPlayers() {
+      clearYtAutoplayTimers();
+      hasStartedPlayingCurrentMedia = false;
+
       if (ytSeekPollInterval) {
         clearInterval(ytSeekPollInterval);
         ytSeekPollInterval = null;
@@ -2940,46 +3007,61 @@
       return ytApiReadyPromise;
     }
 
-    async function mountYouTubePlayer(videoId, initialTime = 0, shouldPlay = false, playbackRate = 1) {
+    async function mountYouTubePlayer(videoId, initialTime = 0, shouldPlay = false) {
       await ensureYouTubeApiLoaded();
       ytPlayerLayer.classList.remove("hidden");
       emptyPlayerState.classList.add("hidden");
       ytErrorOverlay.classList.add("hidden");
+      hasStartedPlayingCurrentMedia = false;
 
       ytPlayerMount.innerHTML = `<div id="ytInnerTarget"></div>`;
       lastKnownYtTime = initialTime;
       lastYtPollAt = Date.now();
 
+      const playerVars = {
+        autoplay: shouldPlay ? 1 : 0,
+        start: Math.floor(initialTime),
+        rel: 0,
+        modestbranding: 1,
+        playsinline: 1,
+        enablejsapi: 1
+      };
+      if (window.location.origin && /^https?:\/\//i.test(window.location.origin)) {
+        playerVars.origin = window.location.origin;
+      }
+
       ytPlayer = new window.YT.Player("ytInnerTarget", {
         videoId,
         host: ytUseNoCookie ? "https://www.youtube-nocookie.com" : "https://www.youtube.com",
-        playerVars: {
-          autoplay: shouldPlay ? 1 : 0,
-          start: Math.floor(initialTime),
-          rel: 0,
-          modestbranding: 1,
-          playsinline: 1,
-          origin: window.location.origin
-        },
+        playerVars,
         events: {
           onReady: (event) => {
             ytPlayerReady = true;
-            suppressOutgoingUntil = Date.now() + 900;
-            suppressSeekDetectUntil = Date.now() + 1200;
+            suppressOutgoingUntil = Date.now() + 1400;
+            suppressSeekDetectUntil = Date.now() + 1600;
+            const freshTime = lastRemoteState ? computeExpectedRoomTime(lastRemoteState) : initialTime;
+            const freshShouldPlay = lastRemoteState ? Boolean(lastRemoteState.isPlaying) : shouldPlay;
             try {
-              event.target.setPlaybackRate(playbackRate);
-              if (initialTime > 0) event.target.seekTo(initialTime, true);
-              if (shouldPlay) {
+              event.target.setPlaybackRate(1);
+              if (freshTime > 1) {
+                event.target.seekTo(freshTime, true);
+                lastKnownYtTime = freshTime;
+                lastYtPollAt = Date.now();
+              }
+              if (freshShouldPlay) {
                 event.target.playVideo();
+                scheduleYouTubeAutoplayCheck();
               } else {
                 event.target.pauseVideo();
               }
             } catch {}
           },
           onStateChange: (event) => {
-            if (!window.YT || Date.now() < suppressOutgoingUntil) return;
+            if (!window.YT) return;
             const st = event.data;
             if (st === window.YT.PlayerState.PLAYING) {
+              hasStartedPlayingCurrentMedia = true;
+              if (Date.now() < suppressOutgoingUntil) return;
               const cur = getCurrentPlayerTime();
               lastKnownYtTime = cur;
               lastYtPollAt = Date.now();
@@ -2987,6 +3069,8 @@
                 broadcastRoomPlaybackState({ isPlaying: true, currentTime: cur });
               }
             } else if (st === window.YT.PlayerState.PAUSED) {
+              // Игнорируем паузу, вызванную блокировкой автозапуска до первого реального старта
+              if (!hasStartedPlayingCurrentMedia || Date.now() < suppressOutgoingUntil) return;
               const cur = getCurrentPlayerTime();
               lastKnownYtTime = cur;
               lastYtPollAt = Date.now();
@@ -2995,13 +3079,8 @@
               }
             }
           },
-          onPlaybackRateChange: (event) => {
-            if (Date.now() < suppressOutgoingUntil) return;
-            const rate = Number(event.data) || 1;
-            ctrlSpeedSelect.value = String(rate);
-            broadcastRoomPlaybackState({ playbackRate: rate });
-          },
           onError: () => {
+            clearYtAutoplayTimers();
             ytErrorOverlay.classList.remove("hidden");
           }
         }
@@ -3014,8 +3093,7 @@
           const now = Date.now();
           const dtSec = (now - lastYtPollAt) / 1000;
           const playing = isLocalPlayerPlaying();
-          const rate = Number(ctrlSpeedSelect.value) || 1;
-          const expectedDelta = playing ? dtSec * rate : 0;
+          const expectedDelta = playing ? dtSec : 0;
           const diff = Math.abs(cur - (lastKnownYtTime + expectedDelta));
 
           lastKnownYtTime = cur;
@@ -3029,9 +3107,10 @@
       }, 600);
     }
 
-    function mountHtml5OrHlsPlayer(parsed, initialTime = 0, shouldPlay = false, playbackRate = 1) {
+    function mountHtml5OrHlsPlayer(parsed, initialTime = 0, shouldPlay = false) {
       html5PlayerLayer.classList.remove("hidden");
       emptyPlayerState.classList.add("hidden");
+      hasStartedPlayingCurrentMedia = false;
 
       if (parsed.type === "hls" && window.Hls && window.Hls.isSupported()) {
         hlsInstance = new window.Hls();
@@ -3042,12 +3121,16 @@
       }
 
       const onLoaded = () => {
-        suppressOutgoingUntil = Date.now() + 800;
+        suppressOutgoingUntil = Date.now() + 1000;
+        const freshTime = lastRemoteState ? computeExpectedRoomTime(lastRemoteState) : initialTime;
+        const freshShouldPlay = lastRemoteState ? Boolean(lastRemoteState.isPlaying) : shouldPlay;
         try {
-          html5Video.playbackRate = playbackRate;
-          if (initialTime > 0) html5Video.currentTime = initialTime;
-          if (shouldPlay) {
-            html5Video.play().catch(() => {});
+          html5Video.playbackRate = 1;
+          if (freshTime > 0) html5Video.currentTime = freshTime;
+          if (freshShouldPlay) {
+            html5Video.play().then(() => {
+              hasStartedPlayingCurrentMedia = true;
+            }).catch(() => {});
           } else {
             html5Video.pause();
           }
@@ -3058,6 +3141,7 @@
     }
 
     html5Video.addEventListener("play", () => {
+      hasStartedPlayingCurrentMedia = true;
       if (Date.now() < suppressOutgoingUntil) return;
       if (!lastRemoteState?.isPlaying) {
         broadcastRoomPlaybackState({ isPlaying: true, currentTime: html5Video.currentTime });
@@ -3065,7 +3149,7 @@
     });
 
     html5Video.addEventListener("pause", () => {
-      if (Date.now() < suppressOutgoingUntil) return;
+      if (!hasStartedPlayingCurrentMedia || Date.now() < suppressOutgoingUntil) return;
       if (lastRemoteState?.isPlaying) {
         broadcastRoomPlaybackState({ isPlaying: false, currentTime: html5Video.currentTime });
       }
@@ -3077,16 +3161,11 @@
       broadcastRoomPlaybackState({ currentTime: html5Video.currentTime });
     });
 
-    html5Video.addEventListener("ratechange", () => {
-      if (Date.now() < suppressOutgoingUntil) return;
-      ctrlSpeedSelect.value = String(html5Video.playbackRate || 1);
-      broadcastRoomPlaybackState({ playbackRate: html5Video.playbackRate || 1 });
-    });
-
     function mountVkPlayer(parsed, initialTime = 0, shouldPlay = false) {
       genericIframeLayer.classList.remove("hidden");
       emptyPlayerState.classList.add("hidden");
       genericIframe.src = parsed.embedUrl;
+      hasStartedPlayingCurrentMedia = false;
 
       lastKnownVkTime = initialTime;
       lastVkTimeUpdateAt = Date.now();
@@ -3101,30 +3180,42 @@
           vkPlayer.on("inited", (state) => {
             vkPlayerReady = true;
             if (state?.duration) vkDuration = Number(state.duration) || 0;
-            suppressOutgoingUntil = Date.now() + 1000;
-            suppressSeekDetectUntil = Date.now() + 1200;
-            if (initialTime > 1) {
-              try { vkPlayer.seek(initialTime); } catch {}
+            suppressOutgoingUntil = Date.now() + 1200;
+            suppressSeekDetectUntil = Date.now() + 1400;
+            const freshTime = lastRemoteState ? computeExpectedRoomTime(lastRemoteState) : initialTime;
+            const freshShouldPlay = lastRemoteState ? Boolean(lastRemoteState.isPlaying) : shouldPlay;
+            if (freshTime > 1) {
+              try { vkPlayer.seek(freshTime); } catch {}
             }
-            if (shouldPlay) {
+            if (freshShouldPlay) {
               try { vkPlayer.play(); } catch {}
+              setTimeout(() => {
+                if (activeMediaType === "vk" && lastRemoteState?.isPlaying && !vkLocalPlaying) {
+                  try {
+                    suppressOutgoingUntil = Date.now() + 900;
+                    vkPlayer.play();
+                  } catch {}
+                }
+              }, 950);
             } else {
               try { vkPlayer.pause(); } catch {}
             }
           });
 
           vkPlayer.on("started", () => {
+            hasStartedPlayingCurrentMedia = true;
             vkLocalPlaying = true;
             lastVkTimeUpdateAt = Date.now();
-            if (!lastRemoteState?.isPlaying) {
+            if (!lastRemoteState?.isPlaying && Date.now() >= suppressOutgoingUntil) {
               broadcastRoomPlaybackState({ isPlaying: true, currentTime: lastKnownVkTime });
             }
           });
 
           vkPlayer.on("resumed", () => {
+            hasStartedPlayingCurrentMedia = true;
             vkLocalPlaying = true;
             lastVkTimeUpdateAt = Date.now();
-            if (!lastRemoteState?.isPlaying) {
+            if (!lastRemoteState?.isPlaying && Date.now() >= suppressOutgoingUntil) {
               broadcastRoomPlaybackState({ isPlaying: true, currentTime: lastKnownVkTime });
             }
           });
@@ -3132,6 +3223,7 @@
           vkPlayer.on("paused", () => {
             vkLocalPlaying = false;
             lastVkTimeUpdateAt = Date.now();
+            if (!hasStartedPlayingCurrentMedia || Date.now() < suppressOutgoingUntil) return;
             if (lastRemoteState?.isPlaying) {
               broadcastRoomPlaybackState({ isPlaying: false, currentTime: lastKnownVkTime });
             }
@@ -3144,8 +3236,7 @@
 
             const now = Date.now();
             const dtSec = lastVkTimeUpdateAt > 0 ? (now - lastVkTimeUpdateAt) / 1000 : 0;
-            const rate = Number(ctrlSpeedSelect.value) || 1;
-            const expectedDelta = vkLocalPlaying ? dtSec * rate : 0;
+            const expectedDelta = vkLocalPlaying ? dtSec : 0;
             const jump = Math.abs(cur - (lastKnownVkTime + expectedDelta));
 
             lastKnownVkTime = cur;
@@ -3203,28 +3294,36 @@
 
       if (msg.type === "player:ready") {
         rutubeReady = true;
-        suppressOutgoingUntil = Date.now() + 1000;
-        suppressSeekDetectUntil = Date.now() + 1200;
+        suppressOutgoingUntil = Date.now() + 1200;
+        suppressSeekDetectUntil = Date.now() + 1400;
         const initTime = lastRemoteState ? computeExpectedRoomTime(lastRemoteState) : lastKnownRutubeTime;
         if (initTime > 1) {
           sendRutubeCommand("player:setCurrentTime", { time: initTime });
         }
         if (lastRemoteState?.isPlaying) {
           sendRutubeCommand("player:play", {});
+          setTimeout(() => {
+            if (activeMediaType === "rutube" && lastRemoteState?.isPlaying && !rutubeLocalPlaying) {
+              suppressOutgoingUntil = Date.now() + 900;
+              sendRutubeCommand("player:play", {});
+            }
+          }, 950);
         } else {
           sendRutubeCommand("player:pause", {});
         }
       } else if (msg.type === "player:changeState") {
         const stateStr = msg.data?.state;
         if (stateStr === "playing") {
+          hasStartedPlayingCurrentMedia = true;
           rutubeLocalPlaying = true;
           lastRutubeTimeUpdateAt = Date.now();
-          if (!lastRemoteState?.isPlaying) {
+          if (!lastRemoteState?.isPlaying && Date.now() >= suppressOutgoingUntil) {
             broadcastRoomPlaybackState({ isPlaying: true, currentTime: lastKnownRutubeTime });
           }
         } else if (stateStr === "paused" || stateStr === "stopped") {
           rutubeLocalPlaying = false;
           lastRutubeTimeUpdateAt = Date.now();
+          if (!hasStartedPlayingCurrentMedia || Date.now() < suppressOutgoingUntil) return;
           if (lastRemoteState?.isPlaying) {
             broadcastRoomPlaybackState({ isPlaying: false, currentTime: lastKnownRutubeTime });
           }
@@ -3234,8 +3333,7 @@
         if (!Number.isFinite(cur)) return;
         const now = Date.now();
         const dtSec = lastRutubeTimeUpdateAt > 0 ? (now - lastRutubeTimeUpdateAt) / 1000 : 0;
-        const rate = Number(ctrlSpeedSelect.value) || 1;
-        const expectedDelta = rutubeLocalPlaying ? dtSec * rate : 0;
+        const expectedDelta = rutubeLocalPlaying ? dtSec : 0;
         const jump = Math.abs(cur - (lastKnownRutubeTime + expectedDelta));
 
         lastKnownRutubeTime = cur;
@@ -3257,22 +3355,52 @@
       genericIframe.src = parsed.embedUrl;
     }
 
-    async function mountMedia(parsed, initialTime = 0, shouldPlay = false, playbackRate = 1) {
-      destroyCurrentPlayers();
+    async function mountMedia(parsed, initialTime = 0, shouldPlay = false) {
       if (!parsed) {
+        destroyCurrentPlayers();
         activeMediaKey = null;
         activeMediaType = null;
         return;
       }
 
+      // Переиспользуем уже готовый YouTube-плеер, чтобы браузер сохранял разрешение на автозапуск со звуком
+      if (parsed.type === "youtube" && activeMediaType === "youtube" && ytPlayer && ytPlayerReady) {
+        clearYtAutoplayTimers();
+        ytErrorOverlay.classList.add("hidden");
+        ytPlayerLayer.classList.remove("hidden");
+        emptyPlayerState.classList.add("hidden");
+        activeMediaKey = parsed.key;
+        hasStartedPlayingCurrentMedia = false;
+        lastKnownYtTime = initialTime;
+        lastYtPollAt = Date.now();
+        suppressOutgoingUntil = Date.now() + 1400;
+        suppressSeekDetectUntil = Date.now() + 1600;
+        try {
+          if (shouldPlay) {
+            ytPlayer.loadVideoById({
+              videoId: parsed.videoId,
+              startSeconds: Math.floor(initialTime)
+            });
+            ytPlayer.setPlaybackRate(1);
+            scheduleYouTubeAutoplayCheck();
+          } else {
+            ytPlayer.cueVideoById({
+              videoId: parsed.videoId,
+              startSeconds: Math.floor(initialTime)
+            });
+          }
+          return;
+        } catch {}
+      }
+
+      destroyCurrentPlayers();
       activeMediaKey = parsed.key;
       activeMediaType = parsed.type;
-      ctrlSpeedSelect.value = String(playbackRate || 1);
 
       if (parsed.type === "youtube") {
-        await mountYouTubePlayer(parsed.videoId, initialTime, shouldPlay, playbackRate);
+        await mountYouTubePlayer(parsed.videoId, initialTime, shouldPlay);
       } else if (parsed.type === "html5" || parsed.type === "hls") {
-        mountHtml5OrHlsPlayer(parsed, initialTime, shouldPlay, playbackRate);
+        mountHtml5OrHlsPlayer(parsed, initialTime, shouldPlay);
       } else if (parsed.type === "vk") {
         mountVkPlayer(parsed, initialTime, shouldPlay);
       } else if (parsed.type === "rutube") {
@@ -3282,9 +3410,9 @@
       }
     }
 
-    function applySeekAndPlayStateToLocalPlayer(targetTime, shouldPlay, playbackRate = 1, forceSeek = false) {
-      suppressOutgoingUntil = Date.now() + 850;
-      suppressSeekDetectUntil = Date.now() + 1000;
+    function applySeekAndPlayStateToLocalPlayer(targetTime, shouldPlay, forceSeek = false) {
+      suppressOutgoingUntil = Date.now() + 900;
+      suppressSeekDetectUntil = Date.now() + 1050;
 
       const localTime = getCurrentPlayerTime();
       const diff = Math.abs(localTime - targetTime);
@@ -3292,7 +3420,7 @@
 
       if (activeMediaType === "youtube" && ytPlayer && ytPlayerReady) {
         try {
-          ytPlayer.setPlaybackRate(playbackRate);
+          ytPlayer.setPlaybackRate(1);
           if (needsSeek) {
             ytPlayer.seekTo(targetTime, true);
             lastKnownYtTime = targetTime;
@@ -3300,13 +3428,15 @@
           }
           if (shouldPlay) {
             ytPlayer.playVideo();
+            scheduleYouTubeAutoplayCheck();
           } else {
+            clearYtAutoplayTimers();
             ytPlayer.pauseVideo();
           }
         } catch {}
       } else if (activeMediaType === "html5" || activeMediaType === "hls") {
         try {
-          html5Video.playbackRate = playbackRate;
+          html5Video.playbackRate = 1;
           if (needsSeek) html5Video.currentTime = targetTime;
           if (shouldPlay) {
             html5Video.play().catch(() => {});
@@ -3385,10 +3515,8 @@
       const parsed = data.videoUrl ? parseVideoUrl(data.videoUrl) : null;
       const expectedTime = computeExpectedRoomTime(data);
       const shouldPlay = Boolean(data.isPlaying);
-      const rate = Number(data.playbackRate) || 1;
 
       updatePlayPauseButtonUi(shouldPlay);
-      ctrlSpeedSelect.value = String(rate);
 
       if (!parsed) {
         if (activeMediaKey !== null) {
@@ -3401,7 +3529,7 @@
 
       if (parsed.key !== activeMediaKey) {
         lastAppliedActionId = data.actionId || null;
-        await mountMedia(parsed, expectedTime, shouldPlay, rate);
+        await mountMedia(parsed, expectedTime, shouldPlay);
         return;
       }
 
@@ -3409,7 +3537,7 @@
       if (data.actionId && data.actionId !== lastAppliedActionId) {
         lastAppliedActionId = data.actionId;
         if (data.updatedBySession !== clientSessionId) {
-          applySeekAndPlayStateToLocalPlayer(expectedTime, shouldPlay, rate, false);
+          applySeekAndPlayStateToLocalPlayer(expectedTime, shouldPlay, false);
         }
       }
     }
@@ -3425,18 +3553,18 @@
       }, 450);
 
       driftCheckInterval = setInterval(() => {
-        if (!activeRoomId || !lastRemoteState || !activeMediaType) return;
+        if (!activeRoomId || !lastRemoteState || !activeMediaType || isUserScrubbingTimeline) return;
         if (Date.now() < suppressOutgoingUntil || Date.now() < suppressSeekDetectUntil) return;
 
         const expectedTime = computeExpectedRoomTime(lastRemoteState);
         const localTime = getCurrentPlayerTime();
         const drift = Math.abs(expectedTime - localTime);
         const shouldPlay = Boolean(lastRemoteState.isPlaying);
-        const rate = Number(lastRemoteState.playbackRate) || 1;
+        const localPlaying = isLocalPlayerPlaying();
 
         const threshold = (activeMediaType === "youtube" || activeMediaType === "html5" || activeMediaType === "hls") ? 1.6 : 2.5;
-        if (drift > threshold) {
-          applySeekAndPlayStateToLocalPlayer(expectedTime, shouldPlay, rate, true);
+        if (drift > threshold || (shouldPlay && !localPlaying)) {
+          applySeekAndPlayStateToLocalPlayer(expectedTime, shouldPlay, drift > threshold);
         }
       }, 3000);
 
@@ -3514,6 +3642,105 @@
       chatMessagesList.scrollTop = chatMessagesList.scrollHeight;
     }
 
+    function getSafeHttpUrl(url) {
+      if (!url || typeof url !== "string") return "";
+      const trimmed = url.trim();
+      return /^https?:\/\//i.test(trimmed) ? trimmed : "";
+    }
+
+    function getInstantVideoMeta(parsed) {
+      if (!parsed) {
+        return { title: "Видео", channel: "", thumbnail: "" };
+      }
+      if (parsed.type === "youtube" && parsed.videoId) {
+        return {
+          title: `YouTube (${parsed.videoId})`,
+          channel: "YouTube",
+          thumbnail: `https://i.ytimg.com/vi/${parsed.videoId}/mqdefault.jpg`
+        };
+      }
+      if (parsed.type === "vk") {
+        return {
+          title: parsed.title || "VK Видео",
+          channel: "VK Видео",
+          thumbnail: ""
+        };
+      }
+      if (parsed.type === "rutube") {
+        return {
+          title: parsed.title || "RuTube",
+          channel: "RuTube",
+          thumbnail: ""
+        };
+      }
+      return {
+        title: parsed.title || "Видео",
+        channel: parsed.type === "html5" || parsed.type === "hls" ? "Прямая ссылка" : (parsed.title || "Видео"),
+        thumbnail: ""
+      };
+    }
+
+    async function fetchJsonWithTimeout(url, timeoutMs = 4000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) return null;
+        return await res.json();
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function fetchVideoMetadata(parsed) {
+      const base = getInstantVideoMeta(parsed);
+      if (!parsed) return base;
+
+      if (parsed.type === "youtube" && parsed.videoId) {
+        const watchUrl = `https://www.youtube.com/watch?v=${parsed.videoId}`;
+        const oembed =
+          (await fetchJsonWithTimeout(`https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`)) ||
+          (await fetchJsonWithTimeout(`https://noembed.com/embed?url=${encodeURIComponent(watchUrl)}`));
+        if (oembed && !oembed.error) {
+          return {
+            title: (oembed.title || "").trim() || base.title,
+            channel: (oembed.author_name || "").trim() || base.channel,
+            thumbnail: base.thumbnail
+          };
+        }
+        return base;
+      }
+
+      if (parsed.type === "rutube" && parsed.videoId) {
+        const rtData =
+          (await fetchJsonWithTimeout(`https://rutube.ru/api/video/${parsed.videoId}/?format=json`)) ||
+          (await fetchJsonWithTimeout(`https://noembed.com/embed?url=${encodeURIComponent(parsed.originalUrl)}`));
+        if (rtData && !rtData.error) {
+          return {
+            title: (rtData.title || "").trim() || base.title,
+            channel: (rtData.author?.name || rtData.author_name || "").trim() || base.channel,
+            thumbnail: getSafeHttpUrl(rtData.thumbnail_url) || base.thumbnail
+          };
+        }
+        return base;
+      }
+
+      if (parsed.type === "iframe" || parsed.type === "vk") {
+        const noembed = await fetchJsonWithTimeout(`https://noembed.com/embed?url=${encodeURIComponent(parsed.originalUrl)}`);
+        if (noembed && !noembed.error) {
+          return {
+            title: (noembed.title || "").trim() || base.title,
+            channel: (noembed.author_name || noembed.provider_name || "").trim() || base.channel,
+            thumbnail: getSafeHttpUrl(noembed.thumbnail_url) || base.thumbnail
+          };
+        }
+      }
+
+      return base;
+    }
+
     function renderQueueList(docsList) {
       const sorted = [...docsList].sort((a, b) => (a.addedAtMs || 0) - (b.addedAtMs || 0));
       queueCountBadge.textContent = String(sorted.length);
@@ -3529,18 +3756,74 @@
       }
 
       sorted.forEach((itemData) => {
+        const parsed = parseVideoUrl(itemData.url);
+        const instantMeta = getInstantVideoMeta(parsed);
+        const displayTitle = itemData.title || instantMeta.title || itemData.url;
+        const displayChannel = itemData.channel || instantMeta.channel || "";
+        const displayThumb = getSafeHttpUrl(itemData.thumbnail) || instantMeta.thumbnail;
+
+        // Автоматически догружаем название, канал и превью для старых записей очереди
+        const looksPlaceholderTitle = /^(YouTube|RuTube|VK Видео)\s*\(/.test(displayTitle);
+        if (
+          parsed &&
+          itemData.id &&
+          !enrichedQueueIds.has(itemData.id) &&
+          (looksPlaceholderTitle || !itemData.channel || (!itemData.thumbnail && parsed.type === "youtube"))
+        ) {
+          enrichedQueueIds.add(itemData.id);
+          fetchVideoMetadata(parsed).then(async (meta) => {
+            if (meta.title === displayTitle && meta.channel === itemData.channel && meta.thumbnail === itemData.thumbnail) {
+              return;
+            }
+            try {
+              await updateDoc(doc(db, "artifacts", appId, "public", "data", "room_queue", itemData.id), {
+                title: meta.title,
+                channel: meta.channel,
+                thumbnail: meta.thumbnail
+              });
+            } catch {}
+          });
+        }
+
         const row = document.createElement("div");
-        row.className = "p-2.5 rounded-xl bg-[var(--chat-msg-bg)] border border-[var(--border-subtle)] flex items-center justify-between gap-2";
+        row.className = "p-2 rounded-xl bg-[var(--chat-msg-bg)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-colors flex items-center gap-2.5";
         row.innerHTML = `
-          <div class="min-w-0 flex-1">
-            <div class="text-xs font-bold text-[var(--text-primary)] truncate">${escapeHtml(itemData.title || itemData.url)}</div>
-            <div class="text-[11px] text-[var(--text-secondary)] truncate">Добавил: ${escapeHtml(itemData.addedBy || "Зритель")}</div>
+          <div class="w-24 sm:w-28 aspect-video rounded-lg overflow-hidden bg-black/50 border border-[var(--border-subtle)] shrink-0 relative flex items-center justify-center">
+            <div data-role="thumb-fallback" class="${displayThumb ? "hidden" : "flex"} w-full h-full items-center justify-center bg-gradient-to-br from-[var(--bg-input)] to-black/70 text-[var(--accent)]">
+              <svg class="w-7 h-7 opacity-85" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M8 5.5v13l10.5-6.5L8 5.5z" />
+              </svg>
+            </div>
+            ${displayThumb ? `<img data-role="thumb-img" src="${escapeHtml(displayThumb)}" alt="" loading="lazy" class="w-full h-full object-cover" />` : ""}
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" data-action="play" class="btn-primary px-2.5 py-1.5 rounded-lg text-xs cursor-pointer" title="Включить сейчас">▶</button>
-            <button type="button" data-action="remove" class="btn-danger px-2 py-1.5 rounded-lg text-xs cursor-pointer" title="Удалить">✕</button>
+          <div class="min-w-0 flex-1 flex flex-col justify-center">
+            <div class="text-xs font-bold text-[var(--text-primary)] leading-snug line-clamp-2" title="${escapeHtml(displayTitle)}">${escapeHtml(displayTitle)}</div>
+            ${displayChannel ? `
+              <div class="flex items-center gap-1 mt-0.5 text-[11px] font-medium text-[var(--accent)] min-w-0" title="${escapeHtml(displayChannel)}">
+                <svg class="w-3 h-3 shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="2" y="7" width="20" height="14" rx="2" />
+                  <path d="m17 2-5 5-5-5" />
+                </svg>
+                <span class="truncate">${escapeHtml(displayChannel)}</span>
+              </div>
+            ` : ""}
+            <div class="text-[10px] text-[var(--text-secondary)] truncate mt-0.5">Добавил: ${escapeHtml(itemData.addedBy || "Зритель")}</div>
+          </div>
+          <div class="flex flex-col gap-1.5 shrink-0">
+            <button type="button" data-action="play" class="btn-primary w-8 h-7 rounded-lg text-xs flex items-center justify-center cursor-pointer" title="Включить сейчас">▶</button>
+            <button type="button" data-action="remove" class="btn-danger w-8 h-7 rounded-lg text-xs flex items-center justify-center cursor-pointer" title="Удалить">✕</button>
           </div>
         `;
+
+        const thumbImg = row.querySelector('[data-role="thumb-img"]');
+        const thumbFallback = row.querySelector('[data-role="thumb-fallback"]');
+        if (thumbImg && thumbFallback) {
+          thumbImg.addEventListener("error", () => {
+            thumbImg.remove();
+            thumbFallback.classList.remove("hidden");
+            thumbFallback.classList.add("flex");
+          }, { once: true });
+        }
 
         row.querySelector('[data-action="play"]').addEventListener("click", async () => {
           await loadVideoInRoom(itemData.url);
@@ -3768,12 +4051,17 @@
 
       headerRoomName.textContent = roomTitle;
       headerRoomCode.textContent = roomId;
+      headerNicknameLabel.textContent = userNickname;
+      closeHeaderNicknameEditor();
 
       lobbyView.classList.add("hidden");
       inviteNicknameModal.classList.add("hidden");
       roomView.classList.remove("hidden");
       roomHeaderControls.classList.remove("hidden");
       roomHeaderControls.classList.add("flex");
+
+      // Заранее подгружаем YouTube IFrame API, чтобы первое видео стартовало мгновенно
+      ensureYouTubeApiLoaded().catch(() => {});
 
       try {
         const nextUrl = new URL(window.location.href);
@@ -3830,7 +4118,7 @@
     async function leaveRoom() {
       stopSyncIntervals();
       exitPseudoFullscreen();
-
+      closeHeaderNicknameEditor();
       const leavingRoomId = activeRoomId;
       activeRoomId = null;
       lastRemoteState = null;
@@ -3875,19 +4163,22 @@
         videoUrl: parsed.originalUrl,
         isPlaying: true,
         currentTime: 0,
-        playbackRate: Number(ctrlSpeedSelect.value) || 1,
+        playbackRate: 1,
         updatedAtMs: getEstimatedServerNowMs(),
         updatedBy: userNickname,
         updatedBySession: clientSessionId
       };
 
       lastRemoteState = { ...(lastRemoteState || {}), ...payload };
-      await mountMedia(parsed, 0, true, payload.playbackRate);
       updatePlayPauseButtonUi(true);
+      lastUpdaterText.textContent = `Управляет: ${userNickname}`;
 
-      try {
-        await updateDoc(roomDocRef(activeRoomId), payload);
-      } catch {}
+      // Отправляем ссылку в комнату сразу параллельно с загрузкой локального плеера,
+      // чтобы друг начал загрузку одновременно с вами на первом же видео
+      await Promise.all([
+        updateDoc(roomDocRef(activeRoomId), payload).catch(() => {}),
+        mountMedia(parsed, 0, true)
+      ]);
     }
 
     // ============================================================
@@ -3981,6 +4272,84 @@
     // ============================================================
     // 11. ОБРАБОТЧИКИ КНОПОК ПЛЕЕРА, ЧАТА, ОЧЕРЕДИ И ЛОББИ
     // ============================================================
+    function closeHeaderNicknameEditor() {
+      if (!headerNicknameForm || !headerNicknameBtn) return;
+      headerNicknameForm.classList.add("hidden");
+      headerNicknameForm.classList.remove("flex");
+      headerNicknameBtn.classList.remove("hidden");
+    }
+
+    if (headerNicknameBtn) {
+      headerNicknameBtn.addEventListener("click", () => {
+        headerNicknameBtn.classList.add("hidden");
+        headerNicknameForm.classList.remove("hidden");
+        headerNicknameForm.classList.add("flex");
+        headerNicknameInput.value = userNickname;
+        headerNicknameInput.focus();
+        headerNicknameInput.select();
+      });
+    }
+
+    if (headerNicknameCancelBtn) {
+      headerNicknameCancelBtn.addEventListener("click", closeHeaderNicknameEditor);
+    }
+
+    if (headerNicknameInput) {
+      headerNicknameInput.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          closeHeaderNicknameEditor();
+        }
+      });
+    }
+
+    if (headerNicknameForm) {
+      headerNicknameForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const nextNick = (headerNicknameInput.value || "").trim().slice(0, 24);
+        if (!nextNick || nextNick === userNickname) {
+          closeHeaderNicknameEditor();
+          return;
+        }
+
+        const oldNick = userNickname;
+        userNickname = nextNick;
+        nicknameInput.value = nextNick;
+        headerNicknameLabel.textContent = nextNick;
+        hasSavedNickname = true;
+        closeHeaderNicknameEditor();
+
+        if (!currentUser) return;
+        try {
+          await setDoc(userProfileDocRef(currentUser.uid), {
+            nickname: nextNick,
+            updatedAtMs: Date.now()
+          }, { merge: true });
+        } catch {}
+
+        if (activeRoomId) {
+          try {
+            await setDoc(memberDocRef(activeRoomId, currentUser.uid), {
+              roomId: activeRoomId,
+              uid: currentUser.uid,
+              nickname: nextNick,
+              sessionId: clientSessionId,
+              lastSeenMs: Date.now()
+            }, { merge: true });
+          } catch {}
+
+          if (lastRemoteState?.updatedBySession === clientSessionId) {
+            lastUpdaterText.textContent = `Управляет: ${nextNick}`;
+            try {
+              await updateDoc(roomDocRef(activeRoomId), { updatedBy: nextNick });
+            } catch {}
+          }
+
+          await sendChatMessage(`${oldNick} сменил(а) никнейм на «${nextNick}»`, true);
+        }
+      });
+    }
+
     createRoomBtn.addEventListener("click", createRoom);
 
     joinRoomForm.addEventListener("submit", (e) => {
@@ -4032,23 +4401,39 @@
       if (!parsed) return;
       videoUrlInput.value = "";
 
+      const instantMeta = getInstantVideoMeta(parsed);
+      let docRef = null;
       try {
-        await addDoc(queueCollectionRef(), {
+        docRef = await addDoc(queueCollectionRef(), {
           roomId: activeRoomId,
           url: parsed.originalUrl,
-          title: parsed.title,
+          title: instantMeta.title,
+          channel: instantMeta.channel,
+          thumbnail: instantMeta.thumbnail,
+          mediaType: parsed.type,
           addedBy: userNickname,
           addedAtMs: Date.now()
         });
       } catch {}
+
+      if (docRef) {
+        enrichedQueueIds.add(docRef.id);
+        const meta = await fetchVideoMetadata(parsed);
+        try {
+          await updateDoc(docRef, {
+            title: meta.title,
+            channel: meta.channel,
+            thumbnail: meta.thumbnail
+          });
+        } catch {}
+      }
     });
 
     ctrlPlayPauseBtn.addEventListener("click", () => {
       if (!activeRoomId || !lastRemoteState) return;
       const nextPlay = !Boolean(lastRemoteState.isPlaying);
       const cur = getCurrentPlayerTime();
-      const rate = Number(ctrlSpeedSelect.value) || 1;
-      applySeekAndPlayStateToLocalPlayer(cur, nextPlay, rate, false);
+      applySeekAndPlayStateToLocalPlayer(cur, nextPlay, false);
       broadcastRoomPlaybackState({ isPlaying: nextPlay, currentTime: cur, force: true });
     });
 
@@ -4056,8 +4441,7 @@
       if (!activeRoomId || !lastRemoteState) return;
       const target = Math.max(0, getCurrentPlayerTime() - 10);
       const shouldPlay = Boolean(lastRemoteState.isPlaying);
-      const rate = Number(ctrlSpeedSelect.value) || 1;
-      applySeekAndPlayStateToLocalPlayer(target, shouldPlay, rate, true);
+      applySeekAndPlayStateToLocalPlayer(target, shouldPlay, true);
       broadcastRoomPlaybackState({ currentTime: target, isPlaying: shouldPlay, force: true });
     });
 
@@ -4065,8 +4449,7 @@
       if (!activeRoomId || !lastRemoteState) return;
       const target = getCurrentPlayerTime() + 10;
       const shouldPlay = Boolean(lastRemoteState.isPlaying);
-      const rate = Number(ctrlSpeedSelect.value) || 1;
-      applySeekAndPlayStateToLocalPlayer(target, shouldPlay, rate, true);
+      applySeekAndPlayStateToLocalPlayer(target, shouldPlay, true);
       broadcastRoomPlaybackState({ currentTime: target, isPlaying: shouldPlay, force: true });
     });
 
@@ -4078,8 +4461,7 @@
 
       const expected = computeExpectedRoomTime(lastRemoteState);
       const shouldPlay = Boolean(lastRemoteState.isPlaying);
-      const rate = Number(lastRemoteState.playbackRate) || 1;
-      applySeekAndPlayStateToLocalPlayer(expected, shouldPlay, rate, true);
+      applySeekAndPlayStateToLocalPlayer(expected, shouldPlay, true);
       ctrlSyncLabel.textContent = "Готово";
       setTimeout(() => { ctrlSyncLabel.textContent = "Синхр."; }, 1200);
     });
@@ -4098,26 +4480,19 @@
       if (!activeRoomId || !lastRemoteState) return;
       const target = Number(ctrlTimelineSlider.value) || 0;
       const shouldPlay = Boolean(lastRemoteState.isPlaying);
-      const rate = Number(ctrlSpeedSelect.value) || 1;
-      applySeekAndPlayStateToLocalPlayer(target, shouldPlay, rate, true);
+      applySeekAndPlayStateToLocalPlayer(target, shouldPlay, true);
       broadcastRoomPlaybackState({ currentTime: target, isPlaying: shouldPlay, force: true });
-    });
-
-    ctrlSpeedSelect.addEventListener("change", () => {
-      if (!activeRoomId || !lastRemoteState) return;
-      const rate = Number(ctrlSpeedSelect.value) || 1;
-      const cur = getCurrentPlayerTime();
-      const shouldPlay = Boolean(lastRemoteState.isPlaying);
-      applySeekAndPlayStateToLocalPlayer(cur, shouldPlay, rate, false);
-      broadcastRoomPlaybackState({ playbackRate: rate, currentTime: cur, force: true });
     });
 
     retryYtLoadBtn.addEventListener("click", async () => {
       ytUseNoCookie = !ytUseNoCookie;
+      destroyCurrentPlayers();
+      activeMediaKey = null;
+      activeMediaType = null;
       if (lastRemoteState?.videoUrl) {
         const parsed = parseVideoUrl(lastRemoteState.videoUrl);
         if (parsed) {
-          await mountMedia(parsed, computeExpectedRoomTime(lastRemoteState), Boolean(lastRemoteState.isPlaying), Number(lastRemoteState.playbackRate) || 1);
+          await mountMedia(parsed, computeExpectedRoomTime(lastRemoteState), Boolean(lastRemoteState.isPlaying));
         }
       }
     });
@@ -4201,6 +4576,7 @@
         if (profileSnap.exists() && profileSnap.data()?.nickname) {
           userNickname = profileSnap.data().nickname;
           nicknameInput.value = userNickname;
+          headerNicknameLabel.textContent = userNickname;
           hasSavedNickname = true;
         }
       } catch {}
